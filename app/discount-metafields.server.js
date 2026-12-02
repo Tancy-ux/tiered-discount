@@ -83,6 +83,17 @@ export function setCodeTiers(admin, discountNodeId, tiers) {
   return setDiscountMetafield(admin, discountNodeId, TIERS_KEY, "json", JSON.stringify({ tiers }));
 }
 
+/**
+ * Saves a code's notes; empty notes delete them (Shopify refuses a blank
+ * metafield value).
+ * @returns {Promise<string[]>} error messages, empty on success
+ */
+export function setCodeNotes(admin, discountNodeId, notes) {
+  return notes.trim()
+    ? setDiscountMetafield(admin, discountNodeId, "notes", "multi_line_text_field", notes)
+    : deleteDiscountMetafield(admin, discountNodeId, "notes");
+}
+
 /** Puts one code back on the shop's default tiers. */
 export function clearCodeTiers(admin, discountNodeId) {
   return deleteDiscountMetafield(admin, discountNodeId, TIERS_KEY);

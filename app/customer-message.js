@@ -30,9 +30,16 @@ export function buildCustomerMessage(details) {
     : "on our store";
   return [
     `Hi${firstName ? ` ${firstName}` : ""}, here's your personal discount code: ${details.code}`,
-    `Your discount${details.limited ? " (on selected items only)" : ""}: ${describeTiers(tiers, details.currencyCode)}.${
+    `Your discount: ${describeTiers(tiers, details.currencyCode)}.${
       details.endsAt ? ` Valid until ${readableDate(details.endsAt)}.` : ""
     }`,
+    // Limited codes: say how the amount is counted, so a "not applicable"
+    // message at checkout makes sense to the customer.
+    ...(details.limited
+      ? [
+          "It works on selected items only: just those items count toward the amounts above and get the discount. Other items in your cart stay full price.",
+        ]
+      : []),
     `Log in to your account ${where} before you check out. The code only works when you're logged in.`,
   ];
 }

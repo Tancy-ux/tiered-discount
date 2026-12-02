@@ -40,6 +40,7 @@ import {
   clearCodeTiers,
   loadAppliesTo,
   setAppliesTo,
+  setCodeNotes,
   setCodeTiers,
   setCustomerLock,
 } from "../discount-metafields.server";
@@ -346,7 +347,10 @@ export const action = async ({ params, request }) => {
   const usageLimitRaw = formData.get("usageLimit")?.toString().trim() ?? "";
   const appliesOncePerCustomer =
     formData.get("appliesOncePerCustomer") === "true";
-  const notes = formData.get("notes")?.toString() ?? "";
+  // Only sent when the merchant changed the notes; otherwise left alone.
+  const notes = formData.has("notes")
+    ? (formData.get("notes")?.toString() ?? "")
+    : null;
   const useCustomTiers = formData.get("useCustomTiers") === "true";
   const hadCustomTiers = formData.get("hadCustomTiers") === "true";
 
@@ -488,38 +492,17 @@ export const action = async ({ params, request }) => {
     };
   }
 
-  const notesResponse = await admin.graphql(
-    `#graphql
-      mutation SetDiscountNotes($metafields: [MetafieldsSetInput!]!) {
-        metafieldsSet(metafields: $metafields) {
-          userErrors {
-            field
-            message
-          }
-        }
-      }`,
-    {
-      variables: {
-        metafields: [
-          {
-            ownerId: `gid://shopify/DiscountNode/${id}`,
-            namespace: "tiered_discount",
-            key: "notes",
-            type: "multi_line_text_field",
-            value: notes,
-          },
-        ],
-      },
-    },
-  );
-  const notesData = await notesResponse.json();
-  const notesErrors = notesData?.data?.metafieldsSet?.userErrors ?? [];
-
+  // Only when changed. Cleared notes delete the saved note: Shopify refuses
+  // a blank metafield ("Value can't be blank").
+  const notesErrors =
+    notes === null
+      ? []
+      : await setCodeNotes(admin, `gid://shopify/DiscountNode/${id}`, notes);
   if (notesErrors.length > 0) {
     return {
       ok: false,
       intent: "updateDiscount",
-      error: notesErrors.map((e) => e.message).join(" "),
+      error: notesErrors.join(" "),
     };
   }
 
@@ -743,7 +726,7 @@ export default function DiscountDetail() {
         ...(endsAt !== loaderData.endsAt ? { endsAt } : {}),
         usageLimit: String(usageLimit),
         appliesOncePerCustomer: String(appliesOncePerCustomer),
-        notes,
+        ...(notes !== (loaderData.notes ?? "") ? { notes } : {}),
         useCustomTiers: String(useCustomTiers),
         hadCustomTiers: String(hasSavedCustomTiers),
         tiers: JSON.stringify(tiersForSubmit(customTiersDraft)),
