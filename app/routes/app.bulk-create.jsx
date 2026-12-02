@@ -65,7 +65,7 @@ export const action = async ({ request }) => {
   }
   const usageLimitRaw = formData.get("usageLimit")?.toString().trim() ?? "";
   const limitProblem = usageLimitProblem(usageLimitRaw);
-  if (limitProblem) return { ok: false, error: `Total uses: ${limitProblem}.` };
+  if (limitProblem) return { ok: false, error: `Uses per code: ${limitProblem}.` };
   const appliesOncePerCustomer =
     formData.get("appliesOncePerCustomer") === "true";
   const notes = formData.get("notes")?.toString() ?? "";
@@ -456,6 +456,7 @@ export default function BulkCreate() {
       <MoreSettingsSection
         slot="aside"
         usageLimit={usageLimit}
+        usageLimitLabel="Uses per code"
         usageLimitDetails="Counted for each code separately. Enter 1 to make every code single-use."
         onUsageLimitChange={setUsageLimit}
         appliesOncePerCustomer={appliesOncePerCustomer}

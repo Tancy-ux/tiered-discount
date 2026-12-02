@@ -621,7 +621,14 @@ export default function DiscountDetail() {
         ? "A discount with this code already exists in your store"
         : null));
 
-  const dateProblems = datesProblems(startsAt, endsAt);
+  // Dates are only checked once the merchant changes one: pausing a code
+  // that hasn't started yet saves an end before its start, and that must
+  // not block (or flag) other edits. Changing either date checks both.
+  const datesChanged =
+    startsAt !== loaderData.startsAt || endsAt !== loaderData.endsAt;
+  const dateProblems = datesChanged
+    ? datesProblems(startsAt, endsAt)
+    : { start: null, end: null };
   const canSave =
     !codeError &&
     isDirty &&
@@ -896,6 +903,8 @@ export default function DiscountDetail() {
         endsAt={endsAt}
         onStartsAtChange={setStartsAt}
         onEndsAtChange={setEndsAt}
+        existingCode
+        problems={dateProblems}
       />
 
       <s-section slot="aside" heading="Summary">

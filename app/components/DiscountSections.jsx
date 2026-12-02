@@ -83,8 +83,11 @@ export function DatesSection({
   endsAt,
   onStartsAtChange,
   onEndsAtChange,
+  existingCode = false,
+  problems: problemsOverride,
 }) {
-  const problems = datesProblems(startsAt, endsAt);
+  // A code's page passes its own problems (only what the merchant changed).
+  const problems = problemsOverride ?? datesProblems(startsAt, endsAt);
   return (
     <s-section heading="Active dates">
       <s-stack direction="block" gap="base">
@@ -112,9 +115,12 @@ export function DatesSection({
           ></s-date-field>
         </s-grid>
         <s-text color="subdued">
-          Dates use your store&apos;s time zone (Settings → General). Codes
-          start at 00:00 on the start date and work until 23:59 on the end
-          date.
+          {/* An existing code's saved start or end can be any time (pause and
+              resume use the moment you click), so only changed dates are
+              described there. */}
+          {existingCode
+            ? "Dates use your store's time zone (Settings → General). A start date you change begins at 00:00; an end date you change lasts until the end of that day."
+            : "Dates use your store's time zone (Settings → General). Codes start at 00:00 on the start date and work until the end of the end date."}
         </s-text>
       </s-stack>
     </s-section>
@@ -132,6 +138,7 @@ export function CombinesSection({ combines, onCombinesChange, slot }) {
 /** Usage limits, combinations and notes, shown open in one section. */
 export function MoreSettingsSection({
   usageLimit,
+  usageLimitLabel = "Total uses",
   usageLimitDetails,
   onUsageLimitChange,
   appliesOncePerCustomer,
@@ -147,7 +154,7 @@ export function MoreSettingsSection({
     <s-section heading="More settings" {...(slot ? { slot } : {})}>
       <s-stack direction="block" gap="base">
         <s-number-field
-          label="Total uses"
+          label={usageLimitLabel}
           placeholder="Unlimited"
           min={1}
           step={1}
