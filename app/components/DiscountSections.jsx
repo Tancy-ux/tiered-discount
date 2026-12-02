@@ -85,6 +85,7 @@ export function DatesSection({
   onEndsAtChange,
   existingCode = false,
   problems: problemsOverride,
+  warning,
 }) {
   // A code's page passes its own problems (only what the merchant changed).
   const problems = problemsOverride ?? datesProblems(startsAt, endsAt);
@@ -99,6 +100,11 @@ export function DatesSection({
               {problems.start && <s-text>{`${problems.start}.`}</s-text>}
               {problems.end && <s-text>{`${problems.end}.`}</s-text>}
             </s-stack>
+          </s-banner>
+        )}
+        {warning && (
+          <s-banner tone="warning">
+            <s-text>{warning}</s-text>
           </s-banner>
         )}
         {/* Start and end side by side, each taking half the width. */}

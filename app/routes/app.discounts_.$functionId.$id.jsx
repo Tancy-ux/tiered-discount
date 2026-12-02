@@ -90,17 +90,35 @@ async function isOwnCode(admin, id) {
   );
 }
 
-async function loadShopTimeZone(admin) {
+/** The shop's time zone and the code's saved start/end (ISO, end may be null), or null. */
+async function loadSavedDates(admin, id) {
   const response = await admin.graphql(
     `#graphql
-      query ShopTimeZone {
+      query SavedDates($id: ID!) {
         shop {
           ianaTimezone
         }
+        discountNode(id: $id) {
+          discount {
+            ... on DiscountCodeApp {
+              startsAt
+              endsAt
+            }
+          }
+        }
       }`,
+    { variables: { id: `gid://shopify/DiscountNode/${id}` } },
   );
   const { data } = await response.json();
-  return data?.shop?.ianaTimezone ?? "UTC";
+  const discount = data?.discountNode?.discount;
+  // null when the code couldn't be read, so callers never check
+  // against made-up empty dates.
+  if (!discount?.startsAt) return null;
+  return {
+    timeZone: data?.shop?.ianaTimezone ?? "UTC",
+    startsAt: discount.startsAt,
+    endsAt: discount.endsAt ?? null,
+  };
 }
 
 export const loader = async ({ params, request }) => {
@@ -239,6 +257,11 @@ export const loader = async ({ params, request }) => {
     // Dates as the merchant sees them, in the shop's time zone.
     startsAt: isoToShopDate(discount.startsAt, data.shop.ianaTimezone),
     endsAt: isoToShopDate(discount.endsAt, data.shop.ianaTimezone),
+    // Today in the shop's time zone, to tell whether the saved end has passed.
+    today: isoToShopDate(new Date().toISOString(), data.shop.ianaTimezone),
+    // The saved end time has passed (exact time, so a code paused earlier
+    // today counts).
+    ended: Boolean(discount.endsAt) && new Date(discount.endsAt) <= new Date(),
     usageLimit: discount.usageLimit,
     used: discount.asyncUsageCount,
     appliesOncePerCustomer: discount.appliesOncePerCustomer,
@@ -393,7 +416,42 @@ export const action = async ({ params, request }) => {
     return { ok: false, intent: "updateDiscount", error: appliesTo.error };
   }
 
-  const timeZone = startsAt || endsAt ? await loadShopTimeZone(admin) : "UTC";
+  // Check changed dates on the server too, against the saved date for the
+  // one not sent, before changing anything.
+  let timeZone = "UTC";
+  if (startsAt !== null || endsAt !== null) {
+    // Empty, or a real YYYY-MM-DD date (2026-02-30 would roll over).
+    const isDate = (value) => {
+      if (!value) return true;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+      const [y, m, d] = value.split("-").map(Number);
+      const parsed = new Date(Date.UTC(y, m - 1, d));
+      return parsed.getUTCMonth() === m - 1 && parsed.getUTCDate() === d;
+    };
+    if (!isDate(startsAt) || !isDate(endsAt)) {
+      return { ok: false, intent: "updateDiscount", error: "Couldn't read the dates. Pick them again." };
+    }
+    const saved = await loadSavedDates(admin, id);
+    if (!saved) {
+      return {
+        ok: false,
+        intent: "updateDiscount",
+        error: "Couldn't load this code to check its dates. Reload the page and try again.",
+      };
+    }
+    timeZone = saved.timeZone;
+    const problems = datesProblems(
+      startsAt ?? isoToShopDate(saved.startsAt, timeZone),
+      endsAt ?? isoToShopDate(saved.endsAt, timeZone),
+    );
+    if (problems.start || problems.end) {
+      return {
+        ok: false,
+        intent: "updateDiscount",
+        error: `${problems.start ?? problems.end}.`,
+      };
+    }
+  }
   const dates = {};
   if (startsAt) dates.startsAt = shopDateToIso(startsAt, timeZone);
   if (endsAt !== null) {
@@ -905,6 +963,18 @@ export default function DiscountDetail() {
         onEndsAtChange={setEndsAt}
         existingCode
         problems={dateProblems}
+        warning={
+          // The saved end has passed (paused, or ended on its own; a code
+          // paused before its start may still show as Scheduled), and the
+          // new end would let it run again.
+          loaderData.ended &&
+          !dateProblems.start &&
+          !dateProblems.end &&
+          endsAt !== loaderData.endsAt &&
+          (!endsAt || endsAt >= loaderData.today)
+            ? "This code is paused or has ended. Saving this end date makes it usable again. Discard the change if you don't want that."
+            : null
+        }
       />
 
       <s-section slot="aside" heading="Summary">
