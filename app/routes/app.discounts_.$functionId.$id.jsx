@@ -5,6 +5,13 @@ import { boundary } from "@shopify/shopify-app-react-router/server";
 import { authenticate } from "../shopify.server";
 import { CustomerPicker } from "../components/CustomerPicker";
 import { ConfirmModal } from "../components/ConfirmModal";
+import {
+  AppliesToSection,
+  appliesToFormFields,
+  appliesToKey,
+  appliesToProblem,
+  sameAppliesTo,
+} from "../components/AppliesToSection";
 import { hasBadTiers } from "../components/TierEditor";
 import {
   combinesFormFields,
@@ -28,8 +35,11 @@ import {
   tiersForSubmit,
 } from "../tiers";
 import {
+  cleanAppliesTo,
   cleanTiers,
   clearCodeTiers,
+  loadAppliesTo,
+  setAppliesTo,
   setCodeTiers,
   setCustomerLock,
 } from "../discount-metafields.server";
@@ -107,6 +117,12 @@ export const loader = async ({ params, request }) => {
             value
           }
           codeTiersMetafield: metafield(namespace: "tiered_discount", key: "tiers") {
+            value
+          }
+          productsMetafield: metafield(namespace: "tiered_discount", key: "products") {
+            value
+          }
+          collectionsMetafield: metafield(namespace: "tiered_discount", key: "collections") {
             value
           }
           discount {
@@ -193,6 +209,22 @@ export const loader = async ({ params, request }) => {
   // null = this code follows the default tiers
   const customTiers = readTiers(data.discountNode.codeTiersMetafield?.value);
 
+  const productsValue = data.discountNode.productsMetafield?.value;
+  const collectionsValue = data.discountNode.collectionsMetafield?.value;
+  const limited = Boolean(productsValue || collectionsValue);
+  const picked = await loadAppliesTo(admin, productsValue, collectionsValue);
+  const appliesTo = {
+    // Limited even if every picked item has since been deleted.
+    limited,
+    ...picked,
+    // Saved, but nothing in it could be read (e.g. edited outside the app).
+    // At checkout such a code gives no discount.
+    unreadable:
+      limited &&
+      picked.products.length === 0 &&
+      picked.collections.length === 0,
+  };
+
   return {
     notFound: false,
     id,
@@ -214,6 +246,8 @@ export const loader = async ({ params, request }) => {
     currencyCode: data.shop.currencyCode,
     storeUrl: data.shop.primaryDomain?.url ?? "",
     customTiers,
+    appliesTo,
+    limited: appliesTo.limited,
     notes: data.discountNode.notesMetafield?.value ?? "",
   };
 };
@@ -348,6 +382,13 @@ export const action = async ({ params, request }) => {
     customTiers = tiers;
   }
 
+  // Only sent when the merchant changed it, so other edits never rewrite (or
+  // get blocked by) the saved products and collections.
+  const appliesTo = formData.has("appliesTo") ? cleanAppliesTo(formData) : null;
+  if (appliesTo?.error) {
+    return { ok: false, intent: "updateDiscount", error: appliesTo.error };
+  }
+
   const timeZone = startsAt || endsAt ? await loadShopTimeZone(admin) : "UTC";
   const dates = {};
   if (startsAt) dates.startsAt = shopDateToIso(startsAt, timeZone);
@@ -432,6 +473,18 @@ export const action = async ({ params, request }) => {
       ok: false,
       intent: "updateDiscount",
       error: tierErrors.join(" "),
+    };
+  }
+
+  // Products and collections, or back to the whole order (when changed).
+  const appliesToErrors = appliesTo
+    ? await setAppliesTo(admin, `gid://shopify/DiscountNode/${id}`, appliesTo)
+    : [];
+  if (appliesToErrors.length > 0) {
+    return {
+      ok: false,
+      intent: "updateDiscount",
+      error: appliesToErrors.join(" "),
     };
   }
 
@@ -522,6 +575,17 @@ export default function DiscountDetail() {
   const [notes, setNotes] = useState(
     loaderData.notFound ? "" : loaderData.notes,
   );
+  const [appliesTo, setAppliesToDraft] = useState(
+    loaderData.notFound ? null : loaderData.appliesTo,
+  );
+  // After a save, show what was saved. Keyed on the saved IDs only, so a
+  // reload that just brings back different names never wipes unsaved picks.
+  const savedAppliesTo = loaderData.notFound ? null : loaderData.appliesTo;
+  const savedAppliesToKey = savedAppliesTo ? appliesToKey(savedAppliesTo) : "";
+  useEffect(() => {
+    if (savedAppliesTo) setAppliesToDraft(savedAppliesTo);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [savedAppliesToKey]);
   // The customer message starts folded away.
   const [messageOpen, setMessageOpen] = useState(false);
   const [confirmingLarge, setConfirmingLarge] = useState(false);
@@ -541,6 +605,8 @@ export default function DiscountDetail() {
         normalizeTiers(customTiersDraft) !==
           normalizeTiers(loaderData.customTiers)));
 
+  const appliesToChanged =
+    !loaderData.notFound && !sameAppliesTo(appliesTo, loaderData.appliesTo);
   const isDirty =
     !loaderData.notFound &&
     ((customer?.id ?? null) !== (loaderData.customer?.id ?? null) ||
@@ -551,6 +617,7 @@ export default function DiscountDetail() {
       String(usageLimit) !== String(loaderData.usageLimit ?? "") ||
       appliesOncePerCustomer !== loaderData.appliesOncePerCustomer ||
       notes !== (loaderData.notes ?? "") ||
+      appliesToChanged ||
       isTiersDirty);
 
   const tiersInvalid =
@@ -579,6 +646,9 @@ export default function DiscountDetail() {
     !tiersInvalid &&
     !dateProblems.start &&
     !dateProblems.end &&
+    // Only checked when changed: an untouched saved choice never blocks
+    // saving other edits.
+    !(appliesToChanged && appliesToProblem(appliesTo)) &&
     !usageLimitProblem(usageLimit);
 
   useEffect(() => {
@@ -648,6 +718,7 @@ export default function DiscountDetail() {
     setUseCustomTiers(hasSavedCustomTiers);
     setCustomTiersDraft(loaderData.customTiers ?? loaderData.defaultTiers);
     setNotes(loaderData.notes);
+    setAppliesToDraft(loaderData.appliesTo);
   };
 
   const handleCopyCode = async () => {
@@ -676,6 +747,7 @@ export default function DiscountDetail() {
         useCustomTiers: String(useCustomTiers),
         hadCustomTiers: String(hasSavedCustomTiers),
         tiers: JSON.stringify(tiersForSubmit(customTiersDraft)),
+        ...(appliesToChanged ? appliesToFormFields(appliesTo) : {}),
       },
       { method: "post" },
     );
@@ -834,6 +906,8 @@ export default function DiscountDetail() {
         }
       />
 
+      <AppliesToSection value={appliesTo} onChange={setAppliesToDraft} />
+
       <DatesSection
         startsAt={startsAt}
         endsAt={endsAt}
@@ -849,6 +923,14 @@ export default function DiscountDetail() {
               {loaderData.customer
                 ? `${loaderData.customer.displayName} only`
                 : "Anyone with the code"}
+            </s-text>
+          </s-stack>
+          <s-stack direction="block" gap="none">
+            <s-text color="subdued">Applies to</s-text>
+            <s-text type="strong">
+              {loaderData.appliesTo.limited
+                ? "Selected products and collections"
+                : "Entire order"}
             </s-text>
           </s-stack>
           <s-stack direction="block" gap="none">

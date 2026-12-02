@@ -15,6 +15,11 @@ target = "cart.lines.discounts.generate.run"
 input_query = "src/cart_lines_discounts_generate_run.graphql"
 export = "cart-lines-discounts-generate-run"
 
+# Feeds the code's {"collectionIds": [...]} metafield to the input query.
+[extensions.input.variables]
+namespace = "tiered_discount"
+key = "collections"
+
 [extensions.build]
 command = ""
 path = "dist/function.wasm"

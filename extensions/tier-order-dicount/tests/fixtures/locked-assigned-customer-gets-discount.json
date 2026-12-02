@@ -11,7 +11,9 @@
         "customerLock": {
           "value": "gid://shopify/Customer/1001"
         },
-        "codeTiers": null
+        "codeTiers": null,
+        "appliesToProducts": null,
+        "appliesToCollections": null
       },
       "cart": {
         "buyerIdentity": {
@@ -23,7 +25,24 @@
           "subtotalAmount": {
             "amount": "10000.0"
           }
-        }
+        },
+        "lines": [
+          {
+            "id": "gid://shopify/CartLine/1",
+            "cost": {
+              "totalAmount": {
+                "amount": "10000.0"
+              }
+            },
+            "merchandise": {
+              "__typename": "ProductVariant",
+              "product": {
+                "id": "gid://shopify/Product/1",
+                "inAnyCollection": false
+              }
+            }
+          }
+        ]
       },
       "shop": {
         "metafield": null

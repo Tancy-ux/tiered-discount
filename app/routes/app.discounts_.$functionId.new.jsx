@@ -26,7 +26,15 @@ import {
 import { hasLargeDiscount, largeDiscountText, tiersForSubmit } from "../tiers";
 import { ConfirmModal } from "../components/ConfirmModal";
 import {
+  AppliesToSection,
+  ENTIRE_ORDER,
+  appliesToFormFields,
+  appliesToProblem,
+} from "../components/AppliesToSection";
+import {
   NAMESPACE,
+  appliesToMetafields,
+  cleanAppliesTo,
   cleanTiers,
   codeTiersMetafields,
   customerLockMetafields,
@@ -99,8 +107,12 @@ export const action = async ({ request }) => {
     customTiers = tiers;
   }
 
+  const appliesTo = cleanAppliesTo(formData);
+  if (appliesTo.error) return { ok: false, error: appliesTo.error };
+
   const { timeZone } = await loadShop(admin);
   const metafields = [
+    ...appliesToMetafields(appliesTo),
     ...customerLockMetafields(customerId),
     ...codeTiersMetafields(customTiers),
     ...(notes.trim()
@@ -184,6 +196,7 @@ export default function NewDiscount() {
   const [appliesOncePerCustomer, setAppliesOncePerCustomer] = useState(false);
   const [combines, setCombines] = useState(DEFAULT_COMBINES);
   const [notes, setNotes] = useState("");
+  const [appliesTo, setAppliesTo] = useState(ENTIRE_ORDER);
 
   const isSaving = fetcher.state !== "idle";
   const created = Boolean(fetcher.data?.ok);
@@ -194,6 +207,7 @@ export default function NewDiscount() {
     (Boolean(code.trim()) ||
       Boolean(customer) ||
       useCustomTiers ||
+      appliesTo.limited ||
       startsAt !== today ||
       Boolean(endsAt) ||
       Boolean(String(usageLimit).trim()) ||
@@ -213,6 +227,7 @@ export default function NewDiscount() {
     setAppliesOncePerCustomer(false);
     setCombines(DEFAULT_COMBINES);
     setNotes("");
+    setAppliesTo(ENTIRE_ORDER);
   };
 
   useEffect(() => {
@@ -240,6 +255,7 @@ export default function NewDiscount() {
     !dateProblems.start &&
     !dateProblems.end &&
     !usageLimitProblem(usageLimit) &&
+    !appliesToProblem(appliesTo) &&
     !(useCustomTiers && (tiers.length === 0 || hasBadTiers(tiers)));
 
   const handleCustomerChange = (picked) => {
@@ -259,6 +275,7 @@ export default function NewDiscount() {
     currencyCode,
     endsAt,
     storeUrl,
+    limited: appliesTo.limited,
   });
   const handleCopyMessage = async () => {
     if (await copyText(customerMessage.join("\n\n"))) {
@@ -290,6 +307,7 @@ export default function NewDiscount() {
         useCustomTiers: String(useCustomTiers),
         tiers: JSON.stringify(tiersForSubmit(tiers)),
         ...combinesFormFields(combines),
+        ...appliesToFormFields(appliesTo),
       },
       { method: "post" },
     );
@@ -384,6 +402,8 @@ export default function NewDiscount() {
         customNote="These tiers apply to this code only."
         defaultNote="Uses your default tiers."
       />
+
+      <AppliesToSection value={appliesTo} onChange={setAppliesTo} />
 
       <DatesSection
         startsAt={startsAt}

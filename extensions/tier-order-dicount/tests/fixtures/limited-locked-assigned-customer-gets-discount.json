@@ -1,0 +1,97 @@
+{
+  "payload": {
+    "export": "cart-lines-discounts-generate-run",
+    "target": "cart.lines.discounts.generate.run",
+    "input": {
+      "presentmentCurrencyRate": "1.0",
+      "discount": {
+        "discountClasses": [
+          "ORDER"
+        ],
+        "customerLock": {
+          "value": "gid://shopify/Customer/1001"
+        },
+        "codeTiers": null,
+        "appliesToProducts": null,
+        "appliesToCollections": {
+          "value": "{\"collectionIds\":[\"gid://shopify/Collection/5\"]}"
+        }
+      },
+      "cart": {
+        "buyerIdentity": {
+          "customer": {
+            "id": "gid://shopify/Customer/1001"
+          }
+        },
+        "cost": {
+          "subtotalAmount": {
+            "amount": "69000.0"
+          }
+        },
+        "lines": [
+          {
+            "id": "gid://shopify/CartLine/1",
+            "cost": {
+              "totalAmount": {
+                "amount": "60000.0"
+              }
+            },
+            "merchandise": {
+              "__typename": "ProductVariant",
+              "product": {
+                "id": "gid://shopify/Product/20",
+                "inAnyCollection": true
+              }
+            }
+          },
+          {
+            "id": "gid://shopify/CartLine/2",
+            "cost": {
+              "totalAmount": {
+                "amount": "9000.0"
+              }
+            },
+            "merchandise": {
+              "__typename": "ProductVariant",
+              "product": {
+                "id": "gid://shopify/Product/21",
+                "inAnyCollection": false
+              }
+            }
+          }
+        ]
+      },
+      "shop": {
+        "metafield": null
+      }
+    },
+    "output": {
+      "operations": [
+        {
+          "orderDiscountsAdd": {
+            "selectionStrategy": "FIRST",
+            "candidates": [
+              {
+                "message": "7.5% off selected items",
+                "targets": [
+                  {
+                    "orderSubtotal": {
+                      "excludedCartLineIds": [
+                        "gid://shopify/CartLine/2"
+                      ]
+                    }
+                  }
+                ],
+                "value": {
+                  "percentage": {
+                    "value": "7.5"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

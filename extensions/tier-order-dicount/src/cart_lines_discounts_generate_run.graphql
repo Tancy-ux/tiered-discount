@@ -1,4 +1,7 @@
-query CartLinesDiscountsGenerateRunInput {
+# $collectionIds comes from the code's tiered_discount.collections metafield
+# ({"collectionIds": [...]}), see [extensions.input.variables] in the toml.
+# Codes without it get [] so inAnyCollection is always false.
+query CartLinesDiscountsGenerateRunInput($collectionIds: [ID!] = []) {
   # Shop currency → checkout currency. Tier amounts are in the shop currency.
   presentmentCurrencyRate
   discount {
@@ -13,6 +16,14 @@ query CartLinesDiscountsGenerateRunInput {
     codeTiers: metafield(namespace: "tiered_discount", key: "tiers") {
       value
     }
+    # Optional "applies to" limits for this code. When either is set, only
+    # matching lines count toward the tier and get the discount.
+    appliesToProducts: metafield(namespace: "tiered_discount", key: "products") {
+      value
+    }
+    appliesToCollections: metafield(namespace: "tiered_discount", key: "collections") {
+      value
+    }
   }
   cart {
     buyerIdentity {
@@ -23,6 +34,25 @@ query CartLinesDiscountsGenerateRunInput {
     cost {
       subtotalAmount {
         amount
+      }
+    }
+    lines {
+      id
+      cost {
+        # After line-level (product) discounts, like cart.cost.subtotalAmount,
+        # so limited and whole-order codes pick tiers from the same amounts.
+        totalAmount {
+          amount
+        }
+      }
+      merchandise {
+        __typename
+        ... on ProductVariant {
+          product {
+            id
+            inAnyCollection(ids: $collectionIds)
+          }
+        }
       }
     }
   }

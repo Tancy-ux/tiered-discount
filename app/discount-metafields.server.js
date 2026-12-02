@@ -6,10 +6,19 @@
 //    enough: Shopify review saw it apply when logged out.)
 //  - tiers: optional tiers for this one code ({"tiers":[...]}, same shape as
 //    the shop config). Codes without it use the shop's default tiers.
+//  - products / collections: optional "applies to" limits ({"productIds":[...]}
+//    and {"collectionIds":[...]}). When either is set, only matching cart
+//    lines count toward the tier and get the discount. The collections one is
+//    also the Function's input query variables (see shopify.extension.toml).
+//    A limited code may have one of them as an empty list; going back to the
+//    whole order deletes both together.
+import { appliesToLimitProblem } from "./applies-to";
 
 export const NAMESPACE = "tiered_discount";
 const LOCK_KEY = "customer_id";
 const TIERS_KEY = "tiers";
+const PRODUCTS_KEY = "products";
+const COLLECTIONS_KEY = "collections";
 
 /** Metafield input for discountCodeAppCreate when a code has a customer. */
 export function customerLockMetafields(customerId) {
@@ -108,6 +117,165 @@ export function cleanTiers(raw) {
     return { error: "Two tiers have the same cart subtotal. Give each tier a different amount." };
   }
   return { tiers };
+}
+
+/**
+ * Checks the "applies to" choice sent from the form.
+ * @returns {{ productIds: string[], collectionIds: string[], error?: string }}
+ *   both empty = the whole order
+ */
+export function cleanAppliesTo(formData) {
+  const none = { productIds: [], collectionIds: [] };
+  if (formData.get("appliesTo") !== "specific") return none;
+  const read = (field, prefix) => {
+    try {
+      const list = JSON.parse(formData.get(field)?.toString() || "[]");
+      return Array.isArray(list)
+        ? [...new Set(list.filter((id) => typeof id === "string" && id.startsWith(prefix)))]
+        : null;
+    } catch {
+      return null;
+    }
+  };
+  const productIds = read("productIds", "gid://shopify/Product/");
+  const collectionIds = read("collectionIds", "gid://shopify/Collection/");
+  if (!productIds || !collectionIds) {
+    return { ...none, error: "Couldn't read the products and collections." };
+  }
+  if (productIds.length === 0 && collectionIds.length === 0) {
+    return { ...none, error: "Pick at least one product or collection, or choose Entire order." };
+  }
+  const limitProblem = appliesToLimitProblem(productIds.length, collectionIds.length);
+  if (limitProblem) return { ...none, error: limitProblem };
+  return { productIds, collectionIds };
+}
+
+/** Metafield input for discountCodeAppCreate when a code is limited. */
+export function appliesToMetafields({ productIds, collectionIds }) {
+  return [
+    ...(productIds.length > 0
+      ? [{ namespace: NAMESPACE, key: PRODUCTS_KEY, type: "json", value: JSON.stringify({ productIds }) }]
+      : []),
+    ...(collectionIds.length > 0
+      ? [{ namespace: NAMESPACE, key: COLLECTIONS_KEY, type: "json", value: JSON.stringify({ collectionIds }) }]
+      : []),
+  ];
+}
+
+/**
+ * Saves a code's limits in one write, so a failure never leaves half of them
+ * changed. A limited code saves both keys (one may be an empty list); going
+ * back to the whole order deletes both together.
+ * @returns {Promise<string[]>} error messages, empty on success
+ */
+export async function setAppliesTo(admin, discountNodeId, { productIds, collectionIds }) {
+  if (productIds.length === 0 && collectionIds.length === 0) {
+    const response = await admin.graphql(
+      `#graphql
+        mutation ClearAppliesTo($metafields: [MetafieldIdentifierInput!]!) {
+          metafieldsDelete(metafields: $metafields) {
+            userErrors { message }
+          }
+        }`,
+      {
+        variables: {
+          metafields: [PRODUCTS_KEY, COLLECTIONS_KEY].map((key) => ({
+            ownerId: discountNodeId,
+            namespace: NAMESPACE,
+            key,
+          })),
+        },
+      },
+    );
+    const { data } = await response.json();
+    return (data?.metafieldsDelete?.userErrors ?? []).map((e) => e.message);
+  }
+  const response = await admin.graphql(
+    `#graphql
+      mutation SetAppliesTo($metafields: [MetafieldsSetInput!]!) {
+        metafieldsSet(metafields: $metafields) {
+          userErrors { message }
+        }
+      }`,
+    {
+      variables: {
+        metafields: [
+          { key: PRODUCTS_KEY, value: JSON.stringify({ productIds }) },
+          { key: COLLECTIONS_KEY, value: JSON.stringify({ collectionIds }) },
+        ].map((m) => ({ ...m, ownerId: discountNodeId, namespace: NAMESPACE, type: "json" })),
+      },
+    },
+  );
+  const { data } = await response.json();
+  return (data?.metafieldsSet?.userErrors ?? []).map((e) => e.message);
+}
+
+const GID_PREFIX = {
+  productIds: "gid://shopify/Product/",
+  collectionIds: "gid://shopify/Collection/",
+};
+
+/** Reads one saved list ({"productIds":[...]}); [] when missing or unreadable. */
+function readIdList(value, key) {
+  if (!value) return [];
+  try {
+    const list = JSON.parse(value)?.[key];
+    return Array.isArray(list)
+      ? [...new Set(list.filter((id) => typeof id === "string" && id.startsWith(GID_PREFIX[key])))]
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * A code's saved limits with names, for its page. Items deleted from the
+ * store since stay listed (marked deleted) so the merchant sees them and the
+ * code can still be saved; they never match anything at checkout.
+ * @returns {Promise<{ products: {id:string,title:string,deleted?:boolean}[],
+ *   collections: {id:string,title:string,deleted?:boolean}[] }>}
+ */
+export async function loadAppliesTo(admin, productsValue, collectionsValue) {
+  const productIds = readIdList(productsValue, "productIds");
+  const collectionIds = readIdList(collectionsValue, "collectionIds");
+  if (productIds.length === 0 && collectionIds.length === 0) {
+    return { products: [], collections: [] };
+  }
+  const titles = new Map();
+  let namesLoaded = false;
+  try {
+    const response = await admin.graphql(
+      `#graphql
+        query AppliesToNames($ids: [ID!]!) {
+          nodes(ids: $ids) {
+            ... on Product { id title }
+            ... on Collection { id title }
+          }
+        }`,
+      { variables: { ids: [...productIds, ...collectionIds] } },
+    );
+    const { data, errors } = await response.json();
+    for (const node of data?.nodes ?? []) {
+      if (node?.id) titles.set(node.id, node.title);
+    }
+    // Any error (e.g. read_products not approved yet) means a missing item
+    // may still exist, so it must not be called deleted.
+    namesLoaded = Array.isArray(data?.nodes) && !(errors?.length > 0);
+  } catch {
+    // Names couldn't be loaded: still show the page rather than failing.
+  }
+  const named = (ids, kind) =>
+    ids.map((id) => {
+      if (titles.has(id)) return { id, title: titles.get(id) };
+      // Only call it deleted when Shopify said so, not when the lookup failed.
+      return namesLoaded
+        ? { id, title: `Deleted ${kind.toLowerCase()}`, deleted: true }
+        : { id, title: `${kind} (name couldn't load)` };
+    });
+  return {
+    products: named(productIds, "Product"),
+    collections: named(collectionIds, "Collection"),
+  };
 }
 
 /** Ends a code now. Returns true when Shopify accepted it. */

@@ -17,9 +17,17 @@ import {
   usageLimitProblem,
 } from "../components/DiscountSections";
 import { ConfirmModal } from "../components/ConfirmModal";
+import {
+  AppliesToSection,
+  ENTIRE_ORDER,
+  appliesToFormFields,
+  appliesToProblem,
+} from "../components/AppliesToSection";
 import { hasLargeDiscount, largeDiscountText, tiersForSubmit } from "../tiers";
 import {
   NAMESPACE,
+  appliesToMetafields,
+  cleanAppliesTo,
   cleanTiers,
   codeTiersMetafields,
 } from "../discount-metafields.server";
@@ -71,11 +79,16 @@ export const action = async ({ request }) => {
     customTiers = tiers;
   }
 
+  // Optional: every code in this batch is limited to the same items.
+  const appliesTo = cleanAppliesTo(formData);
+  if (appliesTo.error) return { ok: false, error: appliesTo.error };
+
   // Codes already used by any discount in the store are skipped.
   const existing = new Set(await findExistingCodes(admin, codes));
   const { timeZone } = await loadShop(admin);
   const metafields = [
     ...codeTiersMetafields(customTiers),
+    ...appliesToMetafields(appliesTo),
     ...(notes.trim()
       ? [
           {
@@ -152,6 +165,7 @@ export default function BulkCreate() {
   const [appliesOncePerCustomer, setAppliesOncePerCustomer] = useState(false);
   const [combines, setCombines] = useState(DEFAULT_COMBINES);
   const [notes, setNotes] = useState("");
+  const [appliesTo, setAppliesTo] = useState(ENTIRE_ORDER);
   const [confirmingLarge, setConfirmingLarge] = useState(false);
   const closeLargeConfirm = useCallback(() => setConfirmingLarge(false), []);
 
@@ -206,6 +220,7 @@ export default function BulkCreate() {
     readyCodes.length > 0 &&
     !isSubmitting &&
     !tiersInvalid &&
+    !appliesToProblem(appliesTo) &&
     !dateProblems.start &&
     !dateProblems.end &&
     !usageLimitProblem(usageLimit);
@@ -228,6 +243,7 @@ export default function BulkCreate() {
         useCustomTiers: String(useCustomTiers),
         tiers: JSON.stringify(tiersForSubmit(tiers)),
         ...combinesFormFields(combines),
+        ...appliesToFormFields(appliesTo),
       },
       { method: "post" },
     );
@@ -237,6 +253,7 @@ export default function BulkCreate() {
   const hasEntries =
     Boolean(codesText.trim()) ||
     useCustomTiers ||
+    appliesTo.limited ||
     startsAt !== today ||
     Boolean(endsAt) ||
     Boolean(String(usageLimit).trim()) ||
@@ -255,6 +272,7 @@ export default function BulkCreate() {
     setAppliesOncePerCustomer(false);
     setCombines(DEFAULT_COMBINES);
     setNotes("");
+    setAppliesTo(ENTIRE_ORDER);
   };
 
   const alreadyExisting = parsed.codes.filter((code) => existing.has(code));
@@ -425,6 +443,8 @@ export default function BulkCreate() {
           )}
         </s-stack>
       </s-section>
+
+      <AppliesToSection value={appliesTo} onChange={setAppliesTo} />
 
       <DatesSection
         startsAt={startsAt}

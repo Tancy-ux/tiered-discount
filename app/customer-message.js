@@ -16,7 +16,7 @@ function readableDate(dateString) {
 /**
  * @param {{ customer: {displayName?: string} | null, code: string,
  *   customTiers: object[] | null, defaultTiers: object[], currencyCode: string,
- *   endsAt: string, storeUrl: string }} details
+ *   endsAt: string, storeUrl: string, limited?: boolean }} details
  * @returns {string[] | null} paragraphs; null for codes open to anyone
  */
 export function buildCustomerMessage(details) {
@@ -30,7 +30,7 @@ export function buildCustomerMessage(details) {
     : "on our store";
   return [
     `Hi${firstName ? ` ${firstName}` : ""}, here's your personal discount code: ${details.code}`,
-    `Your discount: ${describeTiers(tiers, details.currencyCode)}.${
+    `Your discount${details.limited ? " (on selected items only)" : ""}: ${describeTiers(tiers, details.currencyCode)}.${
       details.endsAt ? ` Valid until ${readableDate(details.endsAt)}.` : ""
     }`,
     `Log in to your account ${where} before you check out. The code only works when you're logged in.`,

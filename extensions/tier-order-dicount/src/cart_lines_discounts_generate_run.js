@@ -8,8 +8,13 @@
  *    WARE-RIMA, ...). The function doesn't care *which* code triggered it —
  *    any code attached to this function in the Discounts admin inherits the
  *    same tiered logic automatically.
- *  - Discount class: ORDER. Applies to the entire order subtotal, no
- *    exclusions, no product-level filtering.
+ *  - Discount class: ORDER. By default applies to the entire order subtotal.
+ *    A code can be limited to specific products and/or collections
+ *    (tiered_discount.products / .collections metafields). Then only the
+ *    matching lines count toward the tier, and only they get the discount;
+ *    every other line is excluded. A line matches if its product is listed
+ *    or is in ANY listed collection, so it's counted once however many
+ *    listed collections it's in.
  *  - Code-triggered only. That's controlled by how the discount is created
  *    in the admin (Method: "Discount code"), not by anything in this file —
  *    but since this function only ever emits Order-class discounts and never
@@ -57,13 +62,47 @@ export function cartLinesDiscountsGenerateRun(input) {
     }
   }
 
+  const productIds = readProductIds(input.discount.appliesToProducts?.value);
+  // The app deletes both together when a code goes back to the whole order,
+  // so either one being there means the code is limited (one may hold an
+  // empty list). An unreadable value limits it to nothing, never the whole
+  // order.
+  const limited = Boolean(
+    input.discount.appliesToProducts?.value ||
+      input.discount.appliesToCollections?.value,
+  );
+
+  // Limited codes: only matching lines count and get the discount.
+  /** @type {string[]} */
+  const excludedCartLineIds = [];
+  let presentmentSubtotal = Number(input.cart.cost.subtotalAmount.amount);
+  if (limited) {
+    presentmentSubtotal = 0;
+    for (const line of input.cart.lines) {
+      const product =
+        line.merchandise.__typename === "ProductVariant"
+          ? line.merchandise.product
+          : null;
+      const matches =
+        product != null &&
+        (productIds.includes(product.id) || product.inAnyCollection);
+      if (matches) {
+        presentmentSubtotal += Number(line.cost.totalAmount.amount);
+      } else {
+        excludedCartLineIds.push(line.id);
+      }
+    }
+    if (excludedCartLineIds.length === input.cart.lines.length) {
+      return { operations: [] };
+    }
+  }
+
   // The subtotal is in the currency the buyer sees at checkout; tier amounts
   // are in the shop currency. Convert back so every currency gets the same
   // tier (presentment amount = shop amount × rate).
   const rate = Number(input.presentmentCurrencyRate);
   const subtotal =
-    Number(input.cart.cost.subtotalAmount.amount) /
-    (Number.isFinite(rate) && rate > 0 ? rate : 1);
+    presentmentSubtotal / (Number.isFinite(rate) && rate > 0 ? rate : 1);
   if (!Number.isFinite(subtotal)) {
     return { operations: [] };
   }
@@ -86,13 +125,15 @@ export function cartLinesDiscountsGenerateRun(input) {
           selectionStrategy: "FIRST",
           candidates: [
             {
-              message: `${formatPercentage(tier.percentage)}% off your order`,
+              message: `${formatPercentage(tier.percentage)}% off ${
+                limited ? "selected items" : "your order"
+              }`,
               targets: [
                 {
                   orderSubtotal: {
-                    // Applies to the entire order subtotal — no exclusions,
-                    // no product carve-outs, per the brief.
-                    excludedCartLineIds: [],
+                    // Empty unless the code is limited to products or
+                    // collections.
+                    excludedCartLineIds,
                   },
                 },
               ],
@@ -150,6 +191,28 @@ function parseTiers(raw) {
     // Malformed JSON in the metafield — fall back to defaults rather than
     // failing the whole discount calculation.
     return null;
+  }
+}
+
+/**
+ * Reads product IDs from the products metafield ({"productIds": [...]}).
+ * Missing or malformed = no IDs. Same rule as the admin pages: only product
+ * GIDs count.
+ * @param {string | undefined | null} raw
+ * @returns {string[]}
+ */
+function readProductIds(raw) {
+  if (!raw) return [];
+  try {
+    const list = JSON.parse(raw)?.productIds;
+    return Array.isArray(list)
+      ? list.filter(
+          (id) =>
+            typeof id === "string" && id.startsWith("gid://shopify/Product/"),
+        )
+      : [];
+  } catch {
+    return [];
   }
 }
 

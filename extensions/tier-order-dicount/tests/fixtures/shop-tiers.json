@@ -9,7 +9,9 @@
           "ORDER"
         ],
         "customerLock": null,
-        "codeTiers": null
+        "codeTiers": null,
+        "appliesToProducts": null,
+        "appliesToCollections": null
       },
       "cart": {
         "buyerIdentity": null,
@@ -17,7 +19,24 @@
           "subtotalAmount": {
             "amount": "1500.0"
           }
-        }
+        },
+        "lines": [
+          {
+            "id": "gid://shopify/CartLine/1",
+            "cost": {
+              "totalAmount": {
+                "amount": "1500.0"
+              }
+            },
+            "merchandise": {
+              "__typename": "ProductVariant",
+              "product": {
+                "id": "gid://shopify/Product/1",
+                "inAnyCollection": false
+              }
+            }
+          }
+        ]
       },
       "shop": {
         "metafield": {

@@ -1,0 +1,47 @@
+{
+  "payload": {
+    "export": "cart-lines-discounts-generate-run",
+    "target": "cart.lines.discounts.generate.run",
+    "input": {
+      "presentmentCurrencyRate": "1.0",
+      "discount": {
+        "discountClasses": [
+          "ORDER"
+        ],
+        "customerLock": null,
+        "codeTiers": null,
+        "appliesToProducts": {
+          "value": "{\"productIds\":[\"gid://shopify/Product/10\"]}"
+        },
+        "appliesToCollections": null
+      },
+      "cart": {
+        "buyerIdentity": null,
+        "cost": {
+          "subtotalAmount": {
+            "amount": "80000.0"
+          }
+        },
+        "lines": [
+          {
+            "id": "gid://shopify/CartLine/1",
+            "cost": {
+              "totalAmount": {
+                "amount": "80000.0"
+              }
+            },
+            "merchandise": {
+              "__typename": "CustomProduct"
+            }
+          }
+        ]
+      },
+      "shop": {
+        "metafield": null
+      }
+    },
+    "output": {
+      "operations": []
+    }
+  }
+}
