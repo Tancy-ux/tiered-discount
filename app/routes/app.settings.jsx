@@ -11,6 +11,7 @@ import {
   tiersForSubmit,
 } from "../tiers";
 import { ConfirmModal } from "../components/ConfirmModal";
+import { SupportSection } from "../components/SupportSection";
 import { cleanTiers } from "../discount-metafields.server";
 import { loadShop, saveDefaultTiers } from "../shop.server";
 
@@ -149,6 +150,8 @@ export default function Settings() {
           )}
         </s-stack>
       </s-section>
+
+      <SupportSection />
     </s-page>
   );
 }

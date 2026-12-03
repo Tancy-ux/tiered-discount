@@ -4,6 +4,7 @@ import { useAppBridge } from "@shopify/app-bridge-react";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { authenticate } from "../shopify.server";
 import { TierSummary } from "../components/TierEditor";
+import { SupportSection } from "../components/SupportSection";
 import { syncCustomerLocks } from "../discount-metafields.server";
 import { loadShop, saveOnboarding } from "../shop.server";
 import {
@@ -387,6 +388,8 @@ export default function Home() {
           )}
         </s-stack>
       </s-section>
+
+      <SupportSection />
     </s-page>
   );
 }

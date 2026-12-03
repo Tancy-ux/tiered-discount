@@ -3,6 +3,7 @@ import { useFetcher, useLoaderData } from "react-router";
 import { SaveBar, useAppBridge } from "@shopify/app-bridge-react";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { authenticate } from "../shopify.server";
+import { askForReview } from "../review-prompt";
 import { TierEditor, TierSummary, hasBadTiers } from "../components/TierEditor";
 import {
   DEFAULT_COMBINES,
@@ -208,6 +209,7 @@ export default function BulkCreate() {
           ? `Created ${succeeded} code(s)${tierNote}, ${failed} not created`
           : `Created ${succeeded} code(s)${tierNote}`,
       );
+      if (failed === 0) askForReview(shopify);
     }
     if (failed === 0) handleDiscard();
     // eslint-disable-next-line react-hooks/exhaustive-deps

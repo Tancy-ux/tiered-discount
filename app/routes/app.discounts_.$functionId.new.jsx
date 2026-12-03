@@ -8,6 +8,7 @@ import {
 import { SaveBar, useAppBridge } from "@shopify/app-bridge-react";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { authenticate } from "../shopify.server";
+import { askForReview } from "../review-prompt";
 import { CustomerPicker } from "../components/CustomerPicker";
 import { hasBadTiers } from "../components/TierEditor";
 import {
@@ -233,6 +234,7 @@ export default function NewDiscount() {
   useEffect(() => {
     if (fetcher.data?.ok) {
       shopify.toast.show("Discount code created");
+      askForReview(shopify);
       navigate(`/app/discounts/${functionId}/${fetcher.data.id}`);
     }
   }, [fetcher.data, shopify, navigate, functionId]);
