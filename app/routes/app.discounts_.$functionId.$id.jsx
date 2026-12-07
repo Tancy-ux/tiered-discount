@@ -44,7 +44,15 @@ import {
   setCodeTiers,
   setCustomerLock,
 } from "../discount-metafields.server";
-import { isoToShopDate, shopDateToIso } from "../dates";
+import {
+  END_OF_DAY,
+  START_OF_DAY,
+  isTime,
+  isoToShopDate,
+  isoToShopTime,
+  shopDateTimeToIso,
+  toTimeChoice,
+} from "../dates";
 import { copyText } from "../clipboard";
 import { codeFormatError, normalizeCode } from "../codes";
 import { findExistingCodes } from "../code-lookup.server";
@@ -254,11 +262,20 @@ export const loader = async ({ params, request }) => {
       product: discount.combinesWith.productDiscounts,
       shipping: discount.combinesWith.shippingDiscounts,
     },
-    // Dates as the merchant sees them, in the shop's time zone.
+    // Dates and times as the merchant sees them, in the shop's time zone.
     startsAt: isoToShopDate(discount.startsAt, data.shop.ianaTimezone),
+    // Shown as 30-minute choices; the exact saved time is only replaced when
+    // the merchant changes that start or end.
+    startTime: toTimeChoice(
+      isoToShopTime(discount.startsAt, data.shop.ianaTimezone),
+    ),
     endsAt: isoToShopDate(discount.endsAt, data.shop.ianaTimezone),
-    // Today in the shop's time zone, to tell whether the saved end has passed.
-    today: isoToShopDate(new Date().toISOString(), data.shop.ianaTimezone),
+    endTime: toTimeChoice(
+      isoToShopTime(discount.endsAt, data.shop.ianaTimezone),
+      true,
+    ),
+    // Now in the shop's time zone, to tell whether a new end is still ahead.
+    now: `${isoToShopDate(new Date().toISOString(), data.shop.ianaTimezone)}T${isoToShopTime(new Date().toISOString(), data.shop.ianaTimezone)}`,
     // The saved end time has passed (exact time, so a code paused earlier
     // today counts).
     ended: Boolean(discount.endsAt) && new Date(discount.endsAt) <= new Date(),
@@ -359,14 +376,16 @@ export const action = async ({ params, request }) => {
   const previousCustomerId =
     formData.get("previousCustomerId")?.toString().trim() ?? "";
   const combines = readCombines(formData);
-  // Dates are only sent when the merchant changed them, so saving other
-  // details never moves a code's existing start or end time.
+  // A start or end (date with its time) is only sent when the merchant
+  // changed it, so saving other details never moves the saved start or end.
   const startsAt = formData.has("startsAt")
     ? (formData.get("startsAt")?.toString() ?? "")
     : null;
   const endsAt = formData.has("endsAt")
     ? (formData.get("endsAt")?.toString() ?? "")
     : null;
+  const startTime = formData.get("startTime")?.toString() || START_OF_DAY;
+  const endTime = formData.get("endTime")?.toString() || END_OF_DAY;
   const usageLimitRaw = formData.get("usageLimit")?.toString().trim() ?? "";
   const appliesOncePerCustomer =
     formData.get("appliesOncePerCustomer") === "true";
@@ -428,21 +447,35 @@ export const action = async ({ params, request }) => {
       const parsed = new Date(Date.UTC(y, m - 1, d));
       return parsed.getUTCMonth() === m - 1 && parsed.getUTCDate() === d;
     };
-    if (!isDate(startsAt) || !isDate(endsAt)) {
-      return { ok: false, intent: "updateDiscount", error: "Couldn't read the dates. Pick them again." };
+    if (
+      !isDate(startsAt) ||
+      !isDate(endsAt) ||
+      !isTime(startTime) ||
+      !isTime(endTime)
+    ) {
+      return {
+        ok: false,
+        intent: "updateDiscount",
+        error: "Couldn't read the dates. Pick them again.",
+      };
     }
     const saved = await loadSavedDates(admin, id);
     if (!saved) {
       return {
         ok: false,
         intent: "updateDiscount",
-        error: "Couldn't load this code to check its dates. Reload the page and try again.",
+        error:
+          "Couldn't load this code to check its dates. Reload the page and try again.",
       };
     }
     timeZone = saved.timeZone;
     const problems = datesProblems(
       startsAt ?? isoToShopDate(saved.startsAt, timeZone),
       endsAt ?? isoToShopDate(saved.endsAt, timeZone),
+      startsAt !== null ? startTime : isoToShopTime(saved.startsAt, timeZone),
+      endsAt !== null
+        ? endTime
+        : isoToShopTime(saved.endsAt, timeZone) || END_OF_DAY,
     );
     if (problems.start || problems.end) {
       return {
@@ -453,9 +486,11 @@ export const action = async ({ params, request }) => {
     }
   }
   const dates = {};
-  if (startsAt) dates.startsAt = shopDateToIso(startsAt, timeZone);
+  if (startsAt) {
+    dates.startsAt = shopDateTimeToIso(startsAt, startTime, timeZone);
+  }
   if (endsAt !== null) {
-    dates.endsAt = endsAt ? shopDateToIso(endsAt, timeZone, true) : null;
+    dates.endsAt = endsAt ? shopDateTimeToIso(endsAt, endTime, timeZone) : null;
   }
 
   let context;
@@ -587,6 +622,21 @@ export default function DiscountDetail() {
   const [endsAt, setEndsAt] = useState(
     loaderData.notFound ? "" : loaderData.endsAt,
   );
+  const [startTime, setStartTime] = useState(
+    loaderData.notFound ? START_OF_DAY : loaderData.startTime,
+  );
+  const [endTime, setEndTime] = useState(
+    loaderData.notFound ? END_OF_DAY : loaderData.endTime,
+  );
+  // A start or end counts as changed when its date or its time does (an end
+  // time with no end date means nothing).
+  const startChanged =
+    !loaderData.notFound &&
+    (startsAt !== loaderData.startsAt || startTime !== loaderData.startTime);
+  const endChanged =
+    !loaderData.notFound &&
+    (endsAt !== loaderData.endsAt ||
+      (Boolean(endsAt) && endTime !== loaderData.endTime));
   const [usageLimit, setUsageLimit] = useState(
     loaderData.notFound ? "" : (loaderData.usageLimit ?? ""),
   );
@@ -653,8 +703,8 @@ export default function DiscountDetail() {
     ((customer?.id ?? null) !== (loaderData.customer?.id ?? null) ||
       code.trim() !== loaderData.code ||
       !sameCombines(combines, loaderData.combines) ||
-      startsAt !== loaderData.startsAt ||
-      endsAt !== loaderData.endsAt ||
+      startChanged ||
+      endChanged ||
       String(usageLimit) !== String(loaderData.usageLimit ?? "") ||
       appliesOncePerCustomer !== loaderData.appliesOncePerCustomer ||
       notes !== (loaderData.notes ?? "") ||
@@ -681,12 +731,11 @@ export default function DiscountDetail() {
 
   // Dates are only checked once the merchant changes one: pausing a code
   // that hasn't started yet saves an end before its start, and that must
-  // not block (or flag) other edits. Changing either date checks both.
-  const datesChanged =
-    startsAt !== loaderData.startsAt || endsAt !== loaderData.endsAt;
-  const dateProblems = datesChanged
-    ? datesProblems(startsAt, endsAt)
-    : { start: null, end: null };
+  // not block (or flag) other edits. Changing the start or end checks both.
+  const dateProblems =
+    startChanged || endChanged
+      ? datesProblems(startsAt, endsAt, startTime, endTime)
+      : { start: null, end: null };
   const canSave =
     !codeError &&
     isDirty &&
@@ -705,15 +754,21 @@ export default function DiscountDetail() {
     }
   }, [detailFetcher.data, shopify]);
 
-  // Pausing or resuming changes the saved dates; show them.
+  // Pausing or resuming changes the saved dates and times; show them.
   const savedStartsAt = loaderData.notFound ? "" : loaderData.startsAt;
   const savedEndsAt = loaderData.notFound ? "" : loaderData.endsAt;
+  const savedStartTime = loaderData.notFound
+    ? START_OF_DAY
+    : loaderData.startTime;
+  const savedEndTime = loaderData.notFound ? END_OF_DAY : loaderData.endTime;
   useEffect(() => {
     setStartsAt(savedStartsAt);
-  }, [savedStartsAt]);
+    setStartTime(savedStartTime);
+  }, [savedStartsAt, savedStartTime]);
   useEffect(() => {
     setEndsAt(savedEndsAt);
-  }, [savedEndsAt]);
+    setEndTime(savedEndTime);
+  }, [savedEndsAt, savedEndTime]);
 
   useEffect(() => {
     if (!statusFetcher.data) return;
@@ -761,6 +816,8 @@ export default function DiscountDetail() {
     setCombines(loaderData.combines);
     setStartsAt(loaderData.startsAt);
     setEndsAt(loaderData.endsAt);
+    setStartTime(loaderData.startTime);
+    setEndTime(loaderData.endTime);
     setUsageLimit(loaderData.usageLimit ?? "");
     setAppliesOncePerCustomer(loaderData.appliesOncePerCustomer);
     setUseCustomTiers(hasSavedCustomTiers);
@@ -787,8 +844,10 @@ export default function DiscountDetail() {
         customerId: customer?.id ?? "",
         previousCustomerId: loaderData.customer?.id ?? "",
         ...combinesFormFields(combines),
-        ...(startsAt !== loaderData.startsAt ? { startsAt } : {}),
-        ...(endsAt !== loaderData.endsAt ? { endsAt } : {}),
+        ...(startChanged ? { startsAt, startTime } : {}),
+        ...(endChanged
+          ? { endsAt, endTime: endsAt ? endTime : END_OF_DAY }
+          : {}),
         usageLimit: String(usageLimit),
         appliesOncePerCustomer: String(appliesOncePerCustomer),
         ...(notes !== (loaderData.notes ?? "") ? { notes } : {}),
@@ -961,7 +1020,10 @@ export default function DiscountDetail() {
         endsAt={endsAt}
         onStartsAtChange={setStartsAt}
         onEndsAtChange={setEndsAt}
-        existingCode
+        startTime={startTime}
+        endTime={endTime}
+        onStartTimeChange={setStartTime}
+        onEndTimeChange={setEndTime}
         problems={dateProblems}
         warning={
           // The saved end has passed (paused, or ended on its own; a code
@@ -970,9 +1032,9 @@ export default function DiscountDetail() {
           loaderData.ended &&
           !dateProblems.start &&
           !dateProblems.end &&
-          endsAt !== loaderData.endsAt &&
-          (!endsAt || endsAt >= loaderData.today)
-            ? "This code is paused or has ended. Saving this end date makes it usable again. Discard the change if you don't want that."
+          endChanged &&
+          (!endsAt || `${endsAt}T${endTime}` > loaderData.now)
+            ? "This code is paused or has ended. Saving this end makes it usable again. Discard the change if you don't want that."
             : null
         }
       />

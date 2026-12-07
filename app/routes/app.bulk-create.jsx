@@ -33,7 +33,12 @@ import {
   codeTiersMetafields,
 } from "../discount-metafields.server";
 import { loadShop } from "../shop.server";
-import { isoToShopDate, shopDateToIso } from "../dates";
+import {
+  END_OF_DAY,
+  START_OF_DAY,
+  isoToShopDate,
+  shopDateTimeToIso,
+} from "../dates";
 import { MAX_BULK_CODES, parseBulkCodes } from "../codes";
 import { findExistingCodes } from "../code-lookup.server";
 
@@ -60,13 +65,16 @@ export const action = async ({ request }) => {
 
   const startsAt = formData.get("startsAt")?.toString() ?? "";
   const endsAt = formData.get("endsAt")?.toString() ?? "";
-  const dateProblems = datesProblems(startsAt, endsAt);
+  const startTime = formData.get("startTime")?.toString() || START_OF_DAY;
+  const endTime = formData.get("endTime")?.toString() || END_OF_DAY;
+  const dateProblems = datesProblems(startsAt, endsAt, startTime, endTime);
   if (dateProblems.start || dateProblems.end) {
     return { ok: false, error: `${dateProblems.start ?? dateProblems.end}.` };
   }
   const usageLimitRaw = formData.get("usageLimit")?.toString().trim() ?? "";
   const limitProblem = usageLimitProblem(usageLimitRaw);
-  if (limitProblem) return { ok: false, error: `Uses per code: ${limitProblem}.` };
+  if (limitProblem)
+    return { ok: false, error: `Uses per code: ${limitProblem}.` };
   const appliesOncePerCustomer =
     formData.get("appliesOncePerCustomer") === "true";
   const notes = formData.get("notes")?.toString() ?? "";
@@ -129,8 +137,10 @@ export const action = async ({ request }) => {
             functionHandle: FUNCTION_HANDLE,
             discountClasses: ["ORDER"],
             combinesWith: combinesWithInput(combines),
-            startsAt: shopDateToIso(startsAt, timeZone),
-            endsAt: endsAt ? shopDateToIso(endsAt, timeZone, true) : null,
+            startsAt: shopDateTimeToIso(startsAt, startTime, timeZone),
+            endsAt: endsAt
+              ? shopDateTimeToIso(endsAt, endTime, timeZone)
+              : null,
             usageLimit: usageLimitRaw ? Number(usageLimitRaw) : null,
             appliesOncePerCustomer,
             ...(metafields.length > 0 ? { metafields } : {}),
@@ -162,6 +172,8 @@ export default function BulkCreate() {
   const [tiers, setTiers] = useState(defaultTiers);
   const [startsAt, setStartsAt] = useState(today);
   const [endsAt, setEndsAt] = useState("");
+  const [startTime, setStartTime] = useState(START_OF_DAY);
+  const [endTime, setEndTime] = useState(END_OF_DAY);
   const [usageLimit, setUsageLimit] = useState("");
   const [appliesOncePerCustomer, setAppliesOncePerCustomer] = useState(false);
   const [combines, setCombines] = useState(DEFAULT_COMBINES);
@@ -215,7 +227,7 @@ export default function BulkCreate() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fetcher.data, shopify]);
 
-  const dateProblems = datesProblems(startsAt, endsAt);
+  const dateProblems = datesProblems(startsAt, endsAt, startTime, endTime);
   const tiersInvalid =
     useCustomTiers && (tiers.length === 0 || hasBadTiers(tiers));
   const canSave =
@@ -239,6 +251,8 @@ export default function BulkCreate() {
         codes: readyCodes.join("\n"),
         startsAt,
         endsAt,
+        startTime,
+        endTime: endsAt ? endTime : END_OF_DAY,
         usageLimit: String(usageLimit).trim(),
         appliesOncePerCustomer: String(appliesOncePerCustomer),
         notes,
@@ -258,6 +272,8 @@ export default function BulkCreate() {
     appliesTo.limited ||
     startsAt !== today ||
     Boolean(endsAt) ||
+    startTime !== START_OF_DAY ||
+    endTime !== END_OF_DAY ||
     Boolean(String(usageLimit).trim()) ||
     appliesOncePerCustomer ||
     combines.order !== DEFAULT_COMBINES.order ||
@@ -270,6 +286,8 @@ export default function BulkCreate() {
     setTiers(defaultTiers);
     setStartsAt(today);
     setEndsAt("");
+    setStartTime(START_OF_DAY);
+    setEndTime(END_OF_DAY);
     setUsageLimit("");
     setAppliesOncePerCustomer(false);
     setCombines(DEFAULT_COMBINES);
@@ -453,6 +471,10 @@ export default function BulkCreate() {
         endsAt={endsAt}
         onStartsAtChange={setStartsAt}
         onEndsAtChange={setEndsAt}
+        startTime={startTime}
+        endTime={endTime}
+        onStartTimeChange={setStartTime}
+        onEndTimeChange={setEndTime}
       />
 
       <MoreSettingsSection

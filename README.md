@@ -59,10 +59,15 @@ creating and managing codes — no manual price rule setup per order size.
   amount field. A buyer checking out in another currency is converted back
   with Shopify's `presentmentCurrencyRate` before a tier is picked, so a
   ₹50,000 tier is reached by the same cart value in USD, EUR, etc.
-- **Dates use the store's time zone.** A start date begins at 00:00 and an end
-  date lasts until 23:59:59 on that day, in the time zone set in the store's
-  Shopify settings. A code must have a start date, and the end date can't be
-  before it. Saving other details on a code never moves its existing dates.
+- **Start and end dates with times.** Each date has a 24-hour time dropdown in
+  30-minute steps (the end also offers 23:59, which lasts until 23:59:59).
+  Defaults are 00:00 and 23:59, so the whole of each day. Times use the time
+  zone set in the store's Shopify settings. A code must have a start date, and
+  its end must be after its start. Shopify itself keeps a code Scheduled (not
+  usable) until its start and stops it at its end. A code's page shows saved
+  times rounded down to the 30-minute step (pause and resume save the exact
+  click time); the exact time is only replaced when that start or end is
+  changed. Saving other details on a code never moves its existing dates.
 - **Combining with other discounts:** each code can be allowed to combine with
   product discounts, other order discounts and shipping discounts (code page
   and bulk create). New codes combine with shipping discounts only. Shopify
