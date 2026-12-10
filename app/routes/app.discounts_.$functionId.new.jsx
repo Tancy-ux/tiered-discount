@@ -51,13 +51,13 @@ import {
   shopDateTimeToIso,
 } from "../dates";
 import { copyText } from "../clipboard";
-import { buildCustomerMessage } from "../customer-message";
+import { buildCustomerMessage, firstNameOf } from "../customer-message";
 
 const FUNCTION_HANDLE = "tiered-order-discount";
 
 // "WARE-" + "Priya Shah" → "WARE-PRIYA"
 function suggestCode(codePrefix, displayName) {
-  const firstName = (displayName ?? "").trim().split(/\s+/)[0] ?? "";
+  const firstName = firstNameOf(displayName);
   const cleaned = firstName.replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
   return cleaned ? `${codePrefix}${cleaned}` : "";
 }

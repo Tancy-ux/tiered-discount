@@ -101,6 +101,9 @@ export default function Settings() {
       >
         Save
       </s-button>
+      <s-button slot="secondary-actions" href="/app/guide">
+        How to use
+      </s-button>
 
       <ConfirmModal
         id="large-discount"

@@ -20,6 +20,20 @@ function endTimeText(endTime) {
 }
 
 /**
+ * First word of a customer's display name, or "" when there's no real name.
+ * Customers saved without a name have their email or phone number as display
+ * name, e.g. "jane@example.com" or "+91 98765 43210".
+ * @param {string | null | undefined} displayName
+ */
+export function firstNameOf(displayName) {
+  const name = (displayName ?? "").trim();
+  const first = name.split(/\s+/)[0] ?? "";
+  // A first word with no letters ("+1", "98765") is part of a phone number.
+  if (name.includes("@") || !/\p{L}/u.test(first)) return "";
+  return first;
+}
+
+/**
  * @param {{ customer: {displayName?: string} | null, code: string,
  *   customTiers: object[] | null, defaultTiers: object[], currencyCode: string,
  *   endsAt: string, endTime?: string, storeUrl: string, limited?: boolean }}
@@ -28,9 +42,7 @@ function endTimeText(endTime) {
  */
 export function buildCustomerMessage(details) {
   if (!details.customer) return null;
-  // Customers saved without a name have their email as display name.
-  const firstWord = (details.customer.displayName ?? "").trim().split(/\s+/)[0];
-  const firstName = firstWord.includes("@") ? "" : firstWord;
+  const firstName = firstNameOf(details.customer.displayName);
   const tiers = details.customTiers ?? details.defaultTiers;
   const where = details.storeUrl
     ? `at ${details.storeUrl.replace(/^https?:\/\//, "")}`

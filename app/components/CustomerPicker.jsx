@@ -2,6 +2,11 @@
 import { useEffect, useState } from "react";
 import { useFetcher } from "react-router";
 
+/** Email, or phone for customers who only have a phone number. */
+function contactLine(customer) {
+  return customer.email ?? customer.phone ?? null;
+}
+
 /** Customer search and chosen customer. `badge`: optional label shown beside a chosen customer. */
 export function CustomerPicker({ value, onChange, badge }) {
   const searchFetcher = useFetcher();
@@ -25,7 +30,9 @@ export function CustomerPicker({ value, onChange, badge }) {
         <s-stack direction="inline" gap="base" alignItems="center">
           <s-stack direction="block" gap="small-300">
             <s-text type="strong">{value.displayName}</s-text>
-            {value.email && <s-text color="subdued">{value.email}</s-text>}
+            {contactLine(value) && (
+              <s-text color="subdued">{contactLine(value)}</s-text>
+            )}
           </s-stack>
           {badge && <s-badge icon="lock">{badge}</s-badge>}
           <s-button
@@ -44,7 +51,7 @@ export function CustomerPicker({ value, onChange, badge }) {
     <s-stack direction="block" gap="small-300">
       <s-search-field
         label="Customer"
-        placeholder="Search by name or email"
+        placeholder="Search by name, email or phone"
         value={searchTerm}
         onInput={(event) => setSearchTerm(event.currentTarget.value)}
       ></s-search-field>
@@ -73,8 +80,8 @@ export function CustomerPicker({ value, onChange, badge }) {
                 >
                   <s-stack direction="block" gap="small-300">
                     <s-text>{customer.displayName}</s-text>
-                    {customer.email && (
-                      <s-text color="subdued">{customer.email}</s-text>
+                    {contactLine(customer) && (
+                      <s-text color="subdued">{contactLine(customer)}</s-text>
                     )}
                   </s-stack>
                 </s-clickable>

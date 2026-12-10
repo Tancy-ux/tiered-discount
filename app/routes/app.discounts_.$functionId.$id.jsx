@@ -56,6 +56,7 @@ import {
 import { copyText } from "../clipboard";
 import { codeFormatError, normalizeCode } from "../codes";
 import { findExistingCodes } from "../code-lookup.server";
+import { addPhones } from "../customer-phones.server";
 import { useCodeTaken } from "../components/useCodeTaken";
 import { buildCustomerMessage } from "../customer-message";
 
@@ -225,11 +226,15 @@ export const loader = async ({ params, request }) => {
 
   const rawCustomer = discount.context?.customers?.[0] ?? null;
   const customer = rawCustomer
-    ? {
-        id: rawCustomer.id,
-        displayName: rawCustomer.displayName,
-        email: rawCustomer.defaultEmailAddress?.emailAddress ?? null,
-      }
+    ? (
+        await addPhones(admin, [
+          {
+            id: rawCustomer.id,
+            displayName: rawCustomer.displayName,
+            email: rawCustomer.defaultEmailAddress?.emailAddress ?? null,
+          },
+        ])
+      )[0]
     : null;
 
   const defaultTiers = readTiers(data.shop.metafield?.value) ?? DEFAULT_TIERS;

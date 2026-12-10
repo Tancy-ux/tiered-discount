@@ -225,6 +225,9 @@ export default function Home() {
       <s-button slot="secondary-actions" href="/app/bulk-create">
         Bulk create
       </s-button>
+      <s-button slot="secondary-actions" href="/app/guide">
+        How to use
+      </s-button>
 
       {showGuide && (
         <s-section>
