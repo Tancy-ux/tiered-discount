@@ -216,7 +216,7 @@ export default function Home() {
     guideFetcher.submit({ intent }, { method: "post" });
 
   return (
-    <s-page heading="Tiered order discount">
+    <s-page heading="Tiered Discounts">
       {createHref && (
         <s-button slot="primary-action" variant="primary" href={createHref}>
           Create code
@@ -279,7 +279,7 @@ export default function Home() {
               <GuideStep
                 done={steps[2]}
                 title="Test it at checkout"
-                details="Log in to your store as that customer, add items, and enter the code."
+                details="Open your store, add items and enter the code at checkout. For a customer-only code, log in as that customer first."
                 action={
                   <s-button
                     {...(isSavingGuide

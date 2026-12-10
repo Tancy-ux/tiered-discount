@@ -796,7 +796,7 @@ export default function DiscountDetail() {
     return (
       <s-page heading="Discount not found">
         <s-link slot="breadcrumb-actions" href="/app/discounts">
-          Back to discount codes
+          Discount codes
         </s-link>
         <s-section>
           <s-banner tone="warning" heading="We couldn't find this discount">

@@ -393,8 +393,9 @@ export default function NewDiscount() {
               badge="Logged-in only"
             />
             <s-text color="subdued">
-              Optional. Only this customer can use the code, and only when
-              logged in. Leave empty for anyone with the code.
+              {customer
+                ? `Only ${customer.displayName} can use this code, and only while logged in.`
+                : "Optional. Leave empty so anyone with the code can use it, or pick a customer to make it theirs only."}
             </s-text>
           </s-stack>
           <s-text-field

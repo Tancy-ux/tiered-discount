@@ -31,7 +31,7 @@ export default function Privacy() {
           fetched live from Shopify and are not stored by this app.
         </li>
         <li>
-          <strong>Customer ID on customer-specific codes</strong> - when a
+          <strong>Customer ID on customer-only codes</strong> - when a
           merchant restricts a code to a customer, that customer&apos;s Shopify
           customer ID is saved on the discount, inside the merchant&apos;s own
           Shopify store. At checkout, the discount is checked against the

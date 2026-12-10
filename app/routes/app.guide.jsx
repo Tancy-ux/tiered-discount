@@ -1,11 +1,38 @@
+import { useLoaderData } from "react-router";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { authenticate } from "../shopify.server";
 import { SupportSection } from "../components/SupportSection";
+import { loadShop } from "../shop.server";
+import { formatMoney, tiersForSubmit } from "../tiers";
 
 export const loader = async ({ request }) => {
-  await authenticate.admin(request);
-  return null;
+  const { admin } = await authenticate.admin(request);
+  // The store's tiers and currency only make the example its own; the guide
+  // still works with sample tiers if they can't be loaded.
+  try {
+    const { currencyCode, defaultTiers } = await loadShop(admin);
+    const tiers = tiersForSubmit(defaultTiers ?? []).sort(
+      (a, b) => a.minSubtotal - b.minSubtotal,
+    );
+    return {
+      currencyCode: currencyCode ?? null,
+      tiers: tiers.length > 0 ? tiers : null,
+    };
+  } catch (error) {
+    // A thrown Response (e.g. an expired session) must reach Shopify's
+    // re-authorization flow, not be swallowed here.
+    if (error instanceof Response) throw error;
+    console.error("Guide couldn't load the store's tiers", error);
+    return { currencyCode: null, tiers: null };
+  }
 };
+
+// Shown when the store's own tiers can't be loaded.
+const SAMPLE_TIERS = [
+  { minSubtotal: 0, percentage: 5 },
+  { minSubtotal: 2000, percentage: 7.5 },
+  { minSubtotal: 5000, percentage: 10 },
+];
 
 // eslint-disable-next-line react/prop-types
 function Steps({ items }) {
@@ -19,8 +46,21 @@ function Steps({ items }) {
   );
 }
 
-// Step-by-step guide for new merchants, opened from Home and Settings.
+// Step-by-step guide for new merchants, opened from the app menu and the
+// How to use buttons on Home and Settings.
 export default function Guide() {
+  const { currencyCode, tiers } = useLoaderData();
+  const money = (amount) =>
+    currencyCode
+      ? formatMoney(amount, currencyCode)
+      : amount.toLocaleString("en-US");
+  // Example cart: a little above the highest tier, so it reaches that tier.
+  const exampleTiers = tiers ?? SAMPLE_TIERS;
+  const top = exampleTiers[exampleTiers.length - 1];
+  const exampleCart =
+    top.minSubtotal > 0 ? Math.round(top.minSubtotal * 1.2) : 1000;
+  const exampleText = `${tiers ? "With your default tiers" : "For example, with these tiers"}, a cart of ${money(exampleCart)} gets ${top.percentage}% off, because the highest tier it reaches is "${money(top.minSubtotal)} and up":`;
+
   return (
     <s-page heading="How to use">
       <s-link slot="breadcrumb-actions" href="/app">
@@ -35,14 +75,13 @@ export default function Guide() {
             taxes). The bigger the cart, the bigger the discount. You set the
             amounts and percentages as tiers.
           </s-paragraph>
-          <s-paragraph>
-            For example, with these tiers a cart of 6,000 gets 10% off, because
-            the highest tier it reaches is &quot;5,000 and up&quot;:
-          </s-paragraph>
+          <s-paragraph>{exampleText}</s-paragraph>
           <s-unordered-list>
-            <s-list-item>0 and up: 5% off</s-list-item>
-            <s-list-item>2,000 and up: 7.5% off</s-list-item>
-            <s-list-item>5,000 and up: 10% off</s-list-item>
+            {exampleTiers.map((tier) => (
+              <s-list-item key={tier.minSubtotal}>
+                {`${money(tier.minSubtotal)} and up: ${tier.percentage}% off`}
+              </s-list-item>
+            ))}
           </s-unordered-list>
           <s-text color="subdued">
             You can add as many tiers as you need. Amounts are in your store

@@ -429,7 +429,6 @@ export default function BulkCreate() {
         <s-stack direction="block" gap="base">
           <s-checkbox
             label="Use custom tiers for these codes"
-            details="Off: the codes use the default tiers and follow any later changes to them."
             {...(useCustomTiers ? { checked: true } : {})}
             onChange={(event) => setUseCustomTiers(event.currentTarget.checked)}
           ></s-checkbox>
@@ -456,7 +455,10 @@ export default function BulkCreate() {
                 <TierSummary tiers={defaultTiers} currencyCode={currencyCode} />
               </s-box>
               <s-stack direction="inline" gap="small-200" alignItems="center">
-                <s-text color="subdued">Uses your default tiers.</s-text>
+                <s-text color="subdued">
+                  These codes use your default tiers and follow any later
+                  changes to them.
+                </s-text>
                 <s-link href="/app/settings">Change default tiers</s-link>
               </s-stack>
             </>
